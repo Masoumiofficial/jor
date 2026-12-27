@@ -26,11 +26,27 @@ if [ -f "$backup_file.sha256" ]; then
 fi
 
 tmp_dump="$(mktemp)"
-trap 'rm -f "$tmp_dump"' EXIT
+restore_log="$(mktemp)"
+trap 'rm -f "$tmp_dump" "$restore_log"' EXIT
 openssl enc -d -aes-256-cbc -pbkdf2 \
   -pass env:BACKUP_ENCRYPTION_PASSPHRASE -in "$backup_file" -out "$tmp_dump"
 
-pg_restore --clean --if-exists --no-owner --no-privileges \
-  --dbname="$pg_url" "$tmp_dump"
+# pg_dump >= 17 emits `SET transaction_timeout = 0;` at the start of the
+# archive. A PostgreSQL 16 server rejects that (unknown) GUC, so pg_restore
+# exits 1 with "errors ignored on restore: 1" even though the rest of the
+# restore succeeded. That happens whenever the client tools are newer than
+# the server (e.g. a distro upgrade on the ops host, or the CI runner).
+# Tolerate exactly that single known incompatibility; fail on anything else.
+if pg_restore --clean --if-exists --no-owner --no-privileges \
+      --dbname="$pg_url" "$tmp_dump" >"$restore_log" 2>&1; then
+  cat "$restore_log"
+elif grep -q 'unrecognized configuration parameter "transaction_timeout"' "$restore_log" \
+  && grep -Eq 'errors ignored on restore: 1[[:space:]]*$' "$restore_log"; then
+  cat "$restore_log" >&2
+  echo "warning: ignored sole pg_restore error: client newer than server (transaction_timeout)" >&2
+else
+  cat "$restore_log" >&2
+  exit 1
+fi
 
 echo "restore complete into database '$db_name'"
