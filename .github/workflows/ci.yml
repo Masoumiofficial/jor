@@ -59,6 +59,9 @@ jobs:
       - name: Backup/restore drill on PostgreSQL
         env:
           BACKUP_ENCRYPTION_PASSPHRASE: ci-only-drill-passphrase
+          # createdb has no credentials in its arguments; without this libpq
+          # prompts for a password and the job hangs until timeout.
+          PGPASSWORD: dating_bot
         run: |
           export BACKUP_DIR="$RUNNER_TEMP/backups"
           ./scripts/deploy/backup.sh
