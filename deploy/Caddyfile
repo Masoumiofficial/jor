@@ -1,0 +1,32 @@
+# Production TLS reverse proxy for the bot webhook (Phase 7).
+# DOMAIN is supplied via env (see docker-compose.prod.yml).
+{$DOMAIN} {
+	encode zstd gzip
+
+	# Ops endpoints stay private: /metrics, /readyz and the panel health
+	# endpoint are never public.
+	@private path /metrics /readyz /admin/healthz
+	handle @private {
+		respond "not found" 404
+	}
+
+	# Web admin panel (Phase 11) at /admin* — login via Telegram widget.
+	@panel path /admin*
+	handle @panel {
+		reverse_proxy admin:8090
+	}
+
+	handle {
+		reverse_proxy bot:8080
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+
+	log {
+		output stdout
+	}
+}
