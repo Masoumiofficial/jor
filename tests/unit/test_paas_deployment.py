@@ -112,6 +112,42 @@ def test_launcher_alembic_subprocess_gets_src_on_pythonpath(monkeypatch: pytest.
     assert str(launcher._SRC) in str(captured["env"]["PYTHONPATH"])
 
 
+def test_launcher_requires_database_url_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    launcher = _load_launcher()
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    with pytest.raises(ValueError, match="DATABASE_URL is not set"):
+        launcher._database_url()
+    assert launcher.main(["bot"]) == 2
+    # Host extraction for error messages must never leak credentials.
+    assert launcher._database_host("postgresql+asyncpg://user:secret@db.internal:5432/app") == "db.internal"
+
+
+async def test_launcher_connect_retries_dns_failures(monkeypatch: pytest.MonkeyPatch) -> None:
+    import socket
+    import sys
+    import types
+
+    launcher = _load_launcher()
+    monkeypatch.setenv("PAAS_DB_CONNECT_TIMEOUT_SECONDS", "5")
+    calls = {"count": 0}
+    sentinel = object()
+
+    async def flaky_connect(dsn: str) -> object:
+        calls["count"] += 1
+        if calls["count"] == 1:
+            raise socket.gaierror(-2, "Name or service not known")
+        assert dsn.startswith("postgresql://")
+        return sentinel
+
+    fake_asyncpg = types.ModuleType("asyncpg")
+    fake_asyncpg.connect = flaky_connect  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "asyncpg", fake_asyncpg)
+
+    connection = await launcher._connect_with_retry("postgresql+asyncpg://user:pass@db.internal:5432/app")
+    assert connection is sentinel
+    assert calls["count"] == 2
+
+
 def test_parspack_python_template_requirements_and_entrypoints() -> None:
     requirements = (ROOT / "requirements.txt").read_text().lower()
     for package in ("aiogram", "sqlalchemy", "asyncpg", "alembic", "pydantic", "cryptography", "pillow", "redis", "arq", "boto3"):

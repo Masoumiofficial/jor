@@ -18,7 +18,9 @@ import asyncio
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
 _SRC = ROOT / "src"
@@ -58,12 +60,54 @@ def asyncpg_dsn(database_url: str) -> str:
 
 
 def _database_url() -> str:
-    from dating_bot.infrastructure.config import Settings, normalize_database_url
+    from dating_bot.infrastructure.config import normalize_database_url
 
     env_url = os.getenv("DATABASE_URL", "").strip()
-    if env_url:
-        return normalize_database_url(env_url)
-    return Settings().database_url
+    if not env_url:
+        raise ValueError(
+            "DATABASE_URL is not set. Create the PostgreSQL service in the same "
+            "project/namespace and set DATABASE_URL to its internal connection URL."
+        )
+    return normalize_database_url(env_url)
+
+
+def _database_host(database_url: str) -> str:
+    """Hostname part of a DB URL, safe to print (no credentials)."""
+    return urlsplit(asyncpg_dsn(database_url)).hostname or "<unknown>"
+
+
+def _connect_timeout_seconds() -> int:
+    try:
+        return max(0, int(os.getenv("PAAS_DB_CONNECT_TIMEOUT_SECONDS", "60")))
+    except ValueError:
+        return 60
+
+
+async def _connect_with_retry(database_url: str):
+    """Connect to PostgreSQL, retrying transient DNS/connection failures.
+
+    On a PaaS the database service may still be provisioning (or its DNS
+    record propagating) when the app starts. Auth/protocol errors are not
+    OSError and propagate immediately.
+    """
+    import asyncpg
+
+    timeout = _connect_timeout_seconds()
+    deadline = time.monotonic() + timeout
+    host = _database_host(database_url)
+    attempt = 0
+    while True:
+        attempt += 1
+        try:
+            return await asyncpg.connect(dsn=asyncpg_dsn(database_url))
+        except OSError:
+            if time.monotonic() >= deadline:
+                raise
+            print(
+                f"warning: PostgreSQL host {host!r} not reachable yet (attempt {attempt}); retrying...",
+                file=sys.stderr,
+            )
+            await asyncio.sleep(min(0.5 * attempt, 5.0))
 
 
 def _run_alembic() -> int:
@@ -81,9 +125,7 @@ def _run_alembic() -> int:
 
 
 async def _migrate_locked(database_url: str) -> int:
-    import asyncpg
-
-    connection = await asyncpg.connect(dsn=asyncpg_dsn(database_url))
+    connection = await _connect_with_retry(database_url)
     try:
         await connection.fetchval("SELECT pg_advisory_lock($1)", MIGRATION_LOCK_KEY)
         try:
@@ -105,11 +147,25 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
-    database_url = _database_url()
-    if needs_postgres_lock(database_url):
-        migrate_code = asyncio.run(_migrate_locked(database_url))
-    else:  # local SQLite development: no advisory lock needed
-        migrate_code = _run_alembic()
+    try:
+        database_url = _database_url()
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    try:
+        if needs_postgres_lock(database_url):
+            migrate_code = asyncio.run(_migrate_locked(database_url))
+        else:  # local SQLite development: no advisory lock needed
+            migrate_code = _run_alembic()
+    except OSError as exc:
+        print(
+            f"error: cannot connect to PostgreSQL host {_database_host(database_url)!r} ({exc}). "
+            "Check that the PostgreSQL service exists in the same project/namespace, is running, "
+            "and DATABASE_URL uses the internal host from its connection info "
+            "(not a placeholder and not the public NodePort host).",
+            file=sys.stderr,
+        )
+        return 1
     if migrate_code != 0:
         print(f"error: alembic upgrade head failed with exit code {migrate_code}", file=sys.stderr)
         return migrate_code
