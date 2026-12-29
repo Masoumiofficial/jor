@@ -9,11 +9,26 @@ refuses to start without a real key.
 from __future__ import annotations
 
 import hashlib
+import os
 from functools import lru_cache
 from typing import Literal
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def normalize_database_url(url: str) -> str:
+    """Rewrite bare ``postgres://``/``postgresql://`` URLs to the async driver.
+
+    PaaS providers (Railway, Render, Heroku-style) hand out ``DATABASE_URL``
+    with the ``postgresql://`` scheme, but this app always talks to the
+    database through SQLAlchemy's asyncpg dialect.
+    """
+    cleaned = url.strip()
+    for prefix in ("postgresql://", "postgres://", "postgresql+psycopg2://"):
+        if cleaned.startswith(prefix):
+            return "postgresql+asyncpg://" + cleaned[len(prefix) :]
+    return cleaned
 
 
 class Settings(BaseSettings):
@@ -134,8 +149,22 @@ class Settings(BaseSettings):
     def _strip(cls, v: object) -> object:
         return v.strip() if isinstance(v, str) else v
 
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def _normalize_database_url(cls, v: object) -> object:
+        return normalize_database_url(v) if isinstance(v, str) else v
+
     @model_validator(mode="after")
     def _check_secrets(self) -> Settings:
+        # PaaS providers inject the listening port as $PORT (Railway, Render,
+        # Fly...). Honour it only when the service-specific port variable was
+        # not set explicitly, so local/compose defaults (8080/8090) are kept.
+        paas_port = os.getenv("PORT", "").strip()
+        if paas_port.isdigit():
+            if "webhook_port" not in self.model_fields_set:
+                self.webhook_port = int(paas_port)
+            if "admin_panel_port" not in self.model_fields_set:
+                self.admin_panel_port = int(paas_port)
         if self.app_env == "production":
             if not self.field_encryption_kek:
                 raise ValueError("FIELD_ENCRYPTION_KEK is required in production")

@@ -26,9 +26,12 @@ target_metadata = Base.metadata
 
 
 def _database_url() -> str:
+    from dating_bot.infrastructure.config import normalize_database_url
+
     url = os.getenv("DATABASE_URL")
     if url:
-        return url
+        # PaaS providers may hand out a bare postgresql:// URL.
+        return normalize_database_url(url)
     from dating_bot.infrastructure.config import Settings
 
     return Settings().database_url

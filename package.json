@@ -1,0 +1,12 @@
+{
+  "name": "jorsho",
+  "private": true,
+  "description": "JorSho (جورشو) Telegram bot. This package only carries the Railway IaC SDK for .railway/railway.ts; the application itself is Python (see pyproject.toml).",
+  "scripts": {
+    "railway:plan": "railway config plan",
+    "railway:apply": "railway config apply"
+  },
+  "dependencies": {
+    "railway": "3.26.0"
+  }
+}
