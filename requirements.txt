@@ -1,0 +1,15 @@
+# Runtime dependencies for PaaS Python templates (e.g. ParsPack) that
+# install from requirements.txt instead of the package in pyproject.toml.
+# Keep in sync with [project].dependencies in pyproject.toml.
+aiogram>=3.13,<4.0
+sqlalchemy>=2.0,<2.1
+asyncpg>=0.29
+aiosqlite>=0.20
+alembic>=1.13
+pydantic>=2.7
+pydantic-settings>=2.3
+cryptography>=42
+Pillow>=10
+redis>=5
+arq>=0.26
+boto3>=1.34
