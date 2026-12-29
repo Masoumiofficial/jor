@@ -67,4 +67,5 @@ live BotFather/webhook, live Stars payment smoke test, 10k-user load run on stag
 - `PHASE1.md` — product spec · `docs/PHASE2.md` … `docs/PHASE11.md` — per-phase delivery notes
 - `docs/BRAND.md` — brand/colors/BotFather texts · `docs/RUNBOOK.md` — operations
 - `docs/RAILWAY.md` — Railway PaaS launch from GitHub (step-by-step; IaC in `.railway/railway.ts`)
+- `docs/PARSPACK.md` — ParsPack PaaS launch with the Python template (`APP_FILE` shims at repo root)
 - `docs/legal/TERMS_FA.md`, `PRIVACY_FA.md` — drafts (need legal review before release)

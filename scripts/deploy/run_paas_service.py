@@ -67,10 +67,16 @@ def _database_url() -> str:
 
 
 def _run_alembic() -> int:
+    # The package may not be installed (ParsPack-style Python templates only
+    # install requirements.txt), so put src/ on the subprocess PYTHONPATH.
+    env = os.environ.copy()
+    existing = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = str(_SRC) + (os.pathsep + existing if existing else "")
     return subprocess.run(
         [sys.executable, "-m", "alembic", "upgrade", "head"],
         cwd=ROOT,
         check=False,
+        env=env,
     ).returncode
 
 

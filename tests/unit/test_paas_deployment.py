@@ -94,6 +94,36 @@ def test_launcher_lock_and_dsn_helpers() -> None:
     assert launcher.asyncpg_dsn("postgres://u:p@h/db") == "postgresql://u:p@h/db"
 
 
+def test_launcher_alembic_subprocess_gets_src_on_pythonpath(monkeypatch: pytest.MonkeyPatch) -> None:
+    launcher = _load_launcher()
+    captured: dict[str, object] = {}
+
+    class _Result:
+        returncode = 0
+
+    def _fake_run(cmd, **kwargs):  # type: ignore[no-untyped-def]
+        captured["cmd"] = cmd
+        captured["env"] = kwargs.get("env", {})
+        return _Result()
+
+    monkeypatch.setattr(launcher.subprocess, "run", _fake_run)
+    assert launcher._run_alembic() == 0
+    assert captured["cmd"][1:] == ["-m", "alembic", "upgrade", "head"]
+    assert str(launcher._SRC) in str(captured["env"]["PYTHONPATH"])
+
+
+def test_parspack_python_template_requirements_and_entrypoints() -> None:
+    requirements = (ROOT / "requirements.txt").read_text().lower()
+    for package in ("aiogram", "sqlalchemy", "asyncpg", "alembic", "pydantic", "cryptography", "pillow", "redis", "arq", "boto3"):
+        assert package in requirements
+    assert "pytest" not in requirements  # runtime-only file
+
+    for shim, service in (("bot_app.py", "bot"), ("admin_app.py", "admin"), ("worker_app.py", "worker")):
+        text = (ROOT / shim).read_text()
+        assert "run_paas_service.py" in text
+        assert f'"{service}"' in text
+
+
 def test_railway_iac_declares_full_stack_without_secrets() -> None:
     iac = (ROOT / ".railway" / "railway.ts").read_text()
     for service_name in ("bot", "admin", "worker"):

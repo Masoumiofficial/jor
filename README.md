@@ -89,6 +89,7 @@ docs/PHASE6.md                  # تحویل فاز ۶ و چک‌لیست پذی
 docs/PHASE7.md                  # تحویل فاز ۷ و چک‌لیست پذیرش
 docs/RUNBOOK.md                 # ران‌بوک production (استقرار/بکاپ/مانیتورینگ)
 docs/RAILWAY.md                 # دیپلوی PaaS روی Railway از گیت‌هاب (قدم‌به‌قدم)
+docs/PARSPACK.md                # دیپلوی PaaS روی پارس‌پک با قالب Python (قدم‌به‌قدم)
 docs/PHASE8.md                  # تحویل فاز ۸ (آمادگی لانچ)
 docs/PHASE9.md                  # برندینگ جورشو/JorSho
 docs/PHASE10.md                 # اتوماسیون بوت‌استرپ سرور
